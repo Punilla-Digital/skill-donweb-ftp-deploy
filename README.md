@@ -1,0 +1,34 @@
+# donweb-ftp-deploy 1.0.0
+
+Skill de Codex para preparar releases web por FTP y FTPS. Requiere Python 3.11 o superior con biblioteca estándar y certificados de CA del sistema. El comando de build usa las herramientas del proyecto. El servidor FTP debe ofrecer MLSD y permitir leer los archivos que se comparan.
+
+Para instalar desde un clon, verificá el tag con `git rev-parse v1.0.0^{commit}` y exportalo a un destino nuevo:
+
+```bash
+dest="$HOME/.agents/skills/donweb-ftp-deploy"
+mkdir -p "$(dirname "$dest")" && mkdir "$dest" &&
+  git archive v1.0.0 | tar -xf - -C "$dest"
+```
+
+Ejemplo de inventario para Astro desde la raíz de la skill:
+
+```bash
+python3 scripts/deploy.py audit --project "$SITE" --output dist --expect carta
+```
+
+Pasá rutas relativas sin barra final a `--expect`, por ejemplo `carta` o `carta/index.html`. Para Dry-run, completá las variables de destino con datos del panel. Cargá `DONWEB_FTP_USER` y `DONWEB_FTP_PASSWORD` por un mecanismo seguro fuera del repositorio.
+
+```bash
+python3 scripts/deploy.py dry-run --project "$SITE" --output dist --expect carta \
+  --host "$FTP_HOST" --port "$FTP_PORT" --remote "$FTP_REMOTE" --url "$SITE_URL" \
+  --build npm run build
+```
+
+Repetí el comando con `deploy` y `--approve ID` después de revisar el plan y recibir autorización explícita. Retirá `--build` y conservá cualquier opción `--replace` usada en el plan aprobado. Consultá [la guía operativa](references/donweb.md) y el [changelog](CHANGELOG.md).
+
+## Validación
+
+```bash
+python3 -B -m unittest discover -s tests -v
+python3 /ruta/a/skill-creator/scripts/quick_validate.py .
+```
