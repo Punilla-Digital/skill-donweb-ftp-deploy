@@ -1,13 +1,13 @@
-# donweb-ftp-deploy 1.0.0
+# donweb-ftp-deploy 1.0.1
 
 Skill de Codex para preparar releases web por FTP y FTPS. Requiere Python 3.11 o superior con biblioteca estándar y certificados de CA del sistema. El comando de build usa las herramientas del proyecto. El servidor FTP debe ofrecer MLSD y permitir leer los archivos que se comparan.
 
-Para instalar desde un clon, verificá el tag con `git rev-parse v1.0.0^{commit}` y exportalo a un destino nuevo:
+Para instalar desde un clon, verificá el tag con `git rev-parse v1.0.1^{commit}` y exportalo a un destino nuevo:
 
 ```bash
 dest="$HOME/.agents/skills/donweb-ftp-deploy"
 mkdir -p "$(dirname "$dest")" && mkdir "$dest" &&
-  git archive v1.0.0 | tar -xf - -C "$dest"
+  git archive v1.0.1 | tar -xf - -C "$dest"
 ```
 
 Ejemplo de inventario para Astro desde la raíz de la skill:
@@ -25,6 +25,10 @@ python3 scripts/deploy.py dry-run --project "$SITE" --output dist --expect carta
 ```
 
 Repetí el comando con `deploy` y `--approve ID` después de revisar el plan y recibir autorización explícita. Retirá `--build` y conservá cualquier opción `--replace` usada en el plan aprobado. Consultá [la guía operativa](references/donweb.md) y el [changelog](CHANGELOG.md).
+
+## Protocolo
+
+FTPS explícito es el predeterminado. Para un servicio que solo admita FTP sin cifrar, la excepción requiere `--protocol ftp --allow-insecure-ftp` en cada Dry-run y Deploy. Se emite una advertencia en stderr antes de conectar porque las credenciales y los datos viajan en texto claro. Si FTPS falla, la conexión se detiene.
 
 ## Validación
 

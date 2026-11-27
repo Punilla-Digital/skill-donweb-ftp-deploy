@@ -1,6 +1,7 @@
 from argparse import Namespace
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 import importlib.util
+from io import StringIO
 import json
 import os
 from pathlib import Path
@@ -116,14 +117,17 @@ class DeployTests(unittest.TestCase):
         (self.dist / "card").mkdir()
         (self.dist / "card" / "index.html").write_text("card")
 
-    def run_cli(self, mode, *args):
+    def run_cli(self, mode, *args, insecure=False):
         result = subprocess.run(
             [sys.executable, "-B", SCRIPT, mode, "--project", self.root, "--expect", "card", *args],
             env={**os.environ, "DONWEB_FTP_USER": "fixture", "DONWEB_FTP_PASSWORD": "fixture-only"},
             text=True, capture_output=True, check=False, timeout=15,
         )
-        self.assertEqual(result.stderr, "")
-        self.assertNotIn("fixture-only", result.stdout)
+        if insecure:
+            self.assertIn("ADVERTENCIA: FTP sin cifrado", result.stderr)
+        else:
+            self.assertEqual(result.stderr, "")
+        self.assertNotIn("fixture-only", result.stdout + result.stderr)
         return result.returncode, json.loads(result.stdout)
 
     def test_audit_excludes_and_checks_routes(self):
@@ -134,10 +138,44 @@ class DeployTests(unittest.TestCase):
         self.assertEqual(set(report["files"]), {"index.html", "style.css", "robots.txt", "card/index.html"})
         self.assertEqual(self.run_cli("audit", "--expect", "missing")[0], 1)
 
+    def test_plain_ftp_is_blocked_before_build_or_connection(self):
+        for mode in ("dry-run", "deploy"):
+            with self.subTest(mode=mode):
+                code, report = self.run_cli(mode, "--protocol", "ftp")
+                self.assertEqual(code, 1)
+                self.assertIn("--allow-insecure-ftp", report["error"])
+                self.assertNotIn("destination", report)
+                self.assertNotIn("build_exit", report)
+
+    def test_default_ftps_and_explicit_insecure_exception(self):
+        cases = [
+            ([], "ftps", False),
+            (["--allow-insecure-ftp"], "ftps", False),
+            (["--protocol", "ftp", "--allow-insecure-ftp"], "ftp", True),
+        ]
+        for flags, protocol, insecure in cases:
+            with self.subTest(flags=flags):
+                argv = [str(SCRIPT), "dry-run", "--project", str(self.root), "--remote", "/site", *flags]
+                stdout, stderr = StringIO(), StringIO()
+
+                def connect(args):
+                    self.assertEqual(args.protocol, protocol)
+                    if insecure:
+                        self.assertIn("credenciales y los datos se transmiten en texto claro", stderr.getvalue())
+                    else:
+                        self.assertEqual(stderr.getvalue(), "")
+                    return FTPDouble()
+
+                with (patch.object(sys, "argv", argv), patch.object(deploy, "connect", side_effect=connect) as remote,
+                      redirect_stdout(stdout), redirect_stderr(stderr)):
+                    self.assertFalse(deploy.main())
+                remote.assert_called_once()
+                self.assertEqual(json.loads(stdout.getvalue())["destination"]["protocol"], protocol)
+
     def test_dry_run_with_read_only_double(self):
         args = Namespace(
             mode="dry-run", project=str(self.root), output=None, build=None, expect=["card"],
-            php=False, protocol="ftp", host="localhost", port=21, remote="/site",
+            php=False, protocol="ftps", host="localhost", port=21, remote="/site",
             url="http://localhost", replace=[], approve=None,
         )
         result = {}
@@ -162,9 +200,9 @@ class DeployTests(unittest.TestCase):
         except PermissionError:
             self.skipTest("el entorno restringe sockets TCP locales")
         with server() as ftp:
-            args = ("--protocol", "ftp", "--host", "127.0.0.1", "--port", str(ftp.server_address[1]),
+            args = ("--protocol", "ftp", "--allow-insecure-ftp", "--host", "127.0.0.1", "--port", str(ftp.server_address[1]),
                     "--remote", "/site", "--url", "http://127.0.0.1")
-            code, report = self.run_cli("dry-run", *args, "--build", sys.executable, "-c", "pass")
+            code, report = self.run_cli("dry-run", *args, "--build", sys.executable, "-c", "pass", insecure=True)
             self.assertEqual(code, 0, report)
             self.assertEqual(report["build_exit"], 0)
             self.assertEqual(report["remote"]["index.html"]["status"], "modified")
@@ -172,8 +210,8 @@ class DeployTests(unittest.TestCase):
             self.assertEqual(report["remote"]["style.css"]["status"], "new")
             self.assertNotIn("unrelated.html", report["remote"])
             self.assertEqual(report["replacement_required"], ["index.html"])
-            self.assertEqual(self.run_cli("deploy", *args, "--approve", "stale")[0], 1)
-            self.assertEqual(self.run_cli("deploy", *args, "--approve", report["approval_id"])[0], 1)
+            self.assertEqual(self.run_cli("deploy", *args, "--approve", "stale", insecure=True)[0], 1)
+            self.assertEqual(self.run_cli("deploy", *args, "--approve", report["approval_id"], insecure=True)[0], 1)
             self.assertFalse(set(ftp.commands) & {"STOR", "MKD", "DELE", "RMD"})
 
     def test_failed_build_stops_before_connection(self):

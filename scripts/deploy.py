@@ -10,6 +10,7 @@ import os
 import re
 import ssl
 import subprocess
+import sys
 import tempfile
 from urllib.error import HTTPError
 from urllib.parse import quote, urlsplit
@@ -267,10 +268,15 @@ def verify(args, files, report, opener=urlopen):
 
 
 def run(args, report):
+    insecure = args.mode != "audit" and args.protocol == "ftp"
+    if insecure:
+        require(args.allow_insecure_ftp, "FTP sin cifrado bloqueado. Usá FTPS o autorizá la excepción con --allow-insecure-ftp.")
     output, files = prepare(args, report)
     if args.mode == "audit":
         return
     report["destination"] = {key: getattr(args, key) for key in ("protocol", "host", "port", "remote", "url")}
+    if insecure:
+        print("ADVERTENCIA: FTP sin cifrado. Las credenciales y los datos se transmiten en texto claro.", file=sys.stderr)
     with connect(args) as ftp:
         report["remote"] = remote_plan(ftp, args.remote, files)
         contract = [report["destination"], files, report["remote"], args.expect, args.replace, args.php,
@@ -298,6 +304,10 @@ def main():
     parser.add_argument("--expect", action="append", default=[])
     parser.add_argument("--replace", action="append", default=[])
     parser.add_argument("--protocol", choices=("ftps", "ftp"), default="ftps")
+    parser.add_argument(
+        "--allow-insecure-ftp", action="store_true",
+        help="Autoriza FTP sin cifrado si se elige --protocol ftp",
+    )
     parser.add_argument("--host")
     parser.add_argument("--port", type=int)
     parser.add_argument("--remote")
