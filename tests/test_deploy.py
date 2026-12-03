@@ -80,7 +80,11 @@ class ReadOnlyFTP(StreamRequestHandler):
                     with listener.accept()[0] as connection:
                         connection.sendall(data)
                     listener.close()
+                    listener = None
                     self.respond("226 Transfer complete")
+                elif command == "QUIT":
+                    self.respond("221 Goodbye")
+                    return
                 else:
                     self.respond("550 Read-only fixture")
         finally:
